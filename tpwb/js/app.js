@@ -9,6 +9,7 @@ const AppState = {
     filteredList: [],
     selectedCctv: null,
     activeTab: 'map-view',
+    aiConfigured: false,
     
     // Filters
     searchQuery: '',
@@ -44,7 +45,14 @@ const AppState = {
     isPickingCoordinates: false,
 
     // Detail point currently displayed
-    activeDetailCctv: null
+    activeDetailCctv: null,
+
+    // Visual simulation state (explicitly not a live CCTV feed)
+    activeStreamCctv: null,
+    isStreamPlaying: true,
+    isNightVision: false,
+    canvasAnimationId: null,
+    streamVehicles: []
 };
 
 // ==========================================================================
@@ -60,6 +68,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderSidebarList();
     renderStatsAndCharts();
     renderDataTable();
+    initSmartAnalyst();
 });
 
 // Realtime Command Center Digital Clock (WIB)
@@ -85,6 +94,8 @@ async function loadCctvData() {
     const apiBadge = document.getElementById('apiStorageBadge');
     try {
         const health = await CCTVApi.health();
+        AppState.aiConfigured = health.aiConfigured === true;
+        updateAiModeUi();
         AppState.cctvList = await CCTVApi.getAll();
         CCTVStore.saveAll(AppState.cctvList);
         if (apiBadge) {
@@ -93,6 +104,8 @@ async function loadCctvData() {
         }
     } catch (error) {
         CCTVApi.available = false;
+        AppState.aiConfigured = false;
+        updateAiModeUi();
         AppState.cctvList = CCTVStore.getAll();
         if (apiBadge) {
             apiBadge.classList.add('offline');
@@ -376,6 +389,7 @@ function applyFilters() {
     renderSidebarList();
     renderStatsAndCharts();
     renderOperationalOverview();
+    renderAiSnapshot();
     AppState.tablePage = 1;
     renderDataTable();
 }
@@ -988,6 +1002,9 @@ function openDetailModal(cctvId) {
     if (!cctv) return;
 
     AppState.activeDetailCctv = cctv;
+    AppState.activeStreamCctv = cctv;
+    AppState.isStreamPlaying = true;
+    AppState.isNightVision = false;
 
     // Fill modal with factual dataset information.
     document.getElementById('streamModalTitle').textContent = `${cctv.nama} (${cctv.km})`;
@@ -998,6 +1015,9 @@ function openDetailModal(cctvId) {
     document.getElementById('telemetryTraffic').textContent = cctv.sumber || 'BPJT';
     document.getElementById('telemetryCoords').textContent = `${cctv.lat.toFixed(4)}, ${cctv.lng.toFixed(4)}`;
     document.getElementById('telemetryRes').textContent = cctv.statusVerifikasi || 'Tidak tersedia';
+    document.getElementById('streamHudLocation').textContent = `${cctv.ruasNama.toUpperCase()} • ${cctv.km}`;
+    document.getElementById('btnToggleStream').innerHTML = '<i class="fa-solid fa-pause"></i> Jeda';
+    document.getElementById('btnNightVision').innerHTML = '<i class="fa-solid fa-moon"></i> Mode Malam';
 
     // Link to the same coordinate on OpenStreetMap.
     const osmBtn = document.getElementById('btnExternalOpenStreetMap');
@@ -1007,7 +1027,30 @@ function openDetailModal(cctvId) {
 
     const modal = document.getElementById('cctvDetailModal');
     modal.classList.add('show');
+    switchDetailView('simulation');
+    initCanvasStream(cctv);
     initMiniMap(cctv);
+}
+
+function switchDetailView(view) {
+    const showSimulation = view === 'simulation';
+    const simulation = document.getElementById('streamSimulatorContainer');
+    const map = document.getElementById('streamMiniMapContainer');
+    if (simulation) simulation.style.display = showSimulation ? 'block' : 'none';
+    if (map) map.style.display = showSimulation ? 'none' : 'block';
+    document.getElementById('btnDetailSimulation')?.classList.toggle('active', showSimulation);
+    document.getElementById('btnDetailMap')?.classList.toggle('active', !showSimulation);
+
+    if (!showSimulation && miniMapInstance) {
+        setTimeout(() => miniMapInstance.invalidateSize(), 80);
+    }
+}
+
+function openDetailStageFullscreen() {
+    const target = document.getElementById('streamSimulatorContainer')?.style.display !== 'none'
+        ? document.getElementById('streamSimulatorContainer')
+        : document.getElementById('streamMiniMapContainer');
+    target?.requestFullscreen?.();
 }
 
 function initMiniMap(cctv) {
@@ -1055,6 +1098,10 @@ function initMiniMap(cctv) {
 function closeDetailModal() {
     const modal = document.getElementById('cctvDetailModal');
     modal.classList.remove('show');
+    if (AppState.canvasAnimationId) {
+        cancelAnimationFrame(AppState.canvasAnimationId);
+        AppState.canvasAnimationId = null;
+    }
 }
 
 // Realistic Highway Perspective Video Simulator with AI vehicle detection bounding boxes
@@ -1223,7 +1270,8 @@ function initCanvasStream(cctv) {
         const dateStr = now.toLocaleDateString('id-ID');
         const timeStr = now.toLocaleTimeString('id-ID', { hour12: false });
 
-        document.getElementById('streamHudTime').textContent = `${dateStr} ${timeStr} WIB`;
+        const streamHudTime = document.getElementById('streamHudTime');
+        if (streamHudTime) streamHudTime.textContent = `${dateStr} ${timeStr} WIB`;
 
         AppState.canvasAnimationId = requestAnimationFrame(renderFrame);
     }
@@ -1245,6 +1293,10 @@ function toggleStreamPlay() {
 // Stream Control: Toggle Night Vision Mode
 function toggleNightVision() {
     AppState.isNightVision = !AppState.isNightVision;
+    const btn = document.getElementById('btnNightVision');
+    if (btn) btn.innerHTML = AppState.isNightVision
+        ? '<i class="fa-solid fa-sun"></i> Warna Normal'
+        : '<i class="fa-solid fa-moon"></i> Mode Malam';
     showToast(AppState.isNightVision ? 'Mode Night Vision aktif' : 'Mode Warna Normal aktif', 'info');
 }
 
@@ -1269,6 +1321,179 @@ function captureStreamSnapshot() {
 // ==========================================================================
 // 6. STATISTIK & GRAFIK (FASE 2)
 // ==========================================================================
+// ===========================================================================
+// 6A. AI SMART ANALYST — DEMO BERBASIS DATASET LOKAL
+// Ganti hanya getSmartAnalystResponse() dengan request endpoint server ketika
+// API AI asli tersedia. Kunci API harus tetap berada di server, bukan browser.
+// ===========================================================================
+function initSmartAnalyst() {
+    const form = document.getElementById('aiPromptForm');
+    const input = document.getElementById('aiPromptInput');
+    const resetButton = document.getElementById('btnResetAiChat');
+
+    if (form && !form.dataset.initialized) {
+        form.dataset.initialized = 'true';
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            submitSmartAnalystPrompt(input ? input.value : '');
+        });
+    }
+    document.querySelectorAll('[data-ai-prompt]').forEach(button => {
+        if (button.dataset.initialized) return;
+        button.dataset.initialized = 'true';
+        button.addEventListener('click', () => submitSmartAnalystPrompt(button.dataset.aiPrompt || ''));
+    });
+    if (resetButton && !resetButton.dataset.initialized) {
+        resetButton.dataset.initialized = 'true';
+        resetButton.addEventListener('click', resetSmartAnalystConversation);
+    }
+    resetSmartAnalystConversation();
+    renderAiSnapshot();
+    updateAiModeUi();
+}
+
+function updateAiModeUi() {
+    const modeLabel = document.getElementById('aiModeLabel');
+    const modeDetail = document.getElementById('aiModeDetail');
+    const privacyNote = document.getElementById('aiPrivacyNote');
+    if (modeLabel) modeLabel.textContent = AppState.aiConfigured ? 'AI ONLINE' : 'MODE LOKAL';
+    if (modeDetail) modeDetail.textContent = AppState.aiConfigured ? 'SERVER AMAN' : 'DATASET LOKAL';
+    if (privacyNote) {
+        privacyNote.innerHTML = AppState.aiConfigured
+            ? '<i class="fa-solid fa-shield-halved"></i> Pertanyaan diproses melalui server lokal; API key tidak pernah dikirim ke browser.'
+            : '<i class="fa-solid fa-hard-drive"></i> AI online belum tersedia; jawaban memakai analisis aturan dari dataset lokal.';
+    }
+}
+
+function getAiDatasetSummary() {
+    const cctvList = AppState.cctvList || [];
+    const total = cctvList.length;
+    const highAccuracy = cctvList.filter(cctv => cctv.status === 'online').length;
+    const mediumAccuracy = cctvList.filter(cctv => cctv.status === 'gangguan').length;
+    const needsReview = cctvList.filter(cctv => cctv.status === 'offline').length;
+    const ruasMap = new Map();
+
+    cctvList.forEach(cctv => {
+        const name = cctv.ruasNama || 'Ruas belum diberi nama';
+        const item = ruasMap.get(name) || { name, total: 0, needsReview: 0, mediumAccuracy: 0 };
+        item.total++;
+        if (cctv.status === 'offline') item.needsReview++;
+        if (cctv.status === 'gangguan') item.mediumAccuracy++;
+        ruasMap.set(name, item);
+    });
+
+    const ruas = [...ruasMap.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    const priorityRuas = [...ruasMap.values()].sort((a, b) => (b.needsReview + b.mediumAccuracy) - (a.needsReview + a.mediumAccuracy) || b.total - a.total);
+    return { total, highAccuracy, mediumAccuracy, needsReview, highAccuracyPct: total ? Math.round((highAccuracy / total) * 100) : 0, ruas, topRuas: ruas[0] || null, priorityRuas: priorityRuas[0] || null };
+}
+
+function renderAiSnapshot() {
+    const summary = getAiDatasetSummary();
+    const values = {
+        aiTotalCctv: summary.total,
+        aiRuasCount: summary.ruas.length,
+        aiReviewCount: summary.needsReview,
+        aiHighAccuracyPct: `${summary.highAccuracyPct}%`
+    };
+    Object.entries(values).forEach(([id, value]) => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = value;
+    });
+    const insight = document.getElementById('aiAutoInsight');
+    if (insight) insight.textContent = summary.topRuas
+        ? `Cakupan terbesar berada di ${summary.topRuas.name} dengan ${summary.topRuas.total} titik CCTV.`
+        : 'Dataset belum memiliki titik CCTV untuk dianalisis.';
+}
+
+function resetSmartAnalystConversation() {
+    const chat = document.getElementById('aiChatMessages');
+    if (!chat) return;
+    const summary = getAiDatasetSummary();
+    chat.innerHTML = '';
+    const welcome = summary.total
+        ? `<p>Halo! Saya <strong>AI Smart Analyst</strong> ${AppState.aiConfigured ? 'siap menjawab pertanyaan Anda dengan AI online.' : 'dalam mode analisis lokal.'} Saya dapat membaca ${summary.total} titik CCTV pada ${summary.ruas.length} ruas dari dataset yang sedang dipakai.</p><p>Pilih pertanyaan cepat atau tulis pertanyaan tentang sebaran CCTV dan prioritas validasi.</p>`
+        : '<p>Halo! Dataset belum tersedia untuk dianalisis. Pastikan server atau data lokal sudah aktif, lalu coba lagi.</p>';
+    appendAiMessage('assistant', welcome, AppState.aiConfigured ? 'AI online' : 'Mode lokal');
+}
+
+async function submitSmartAnalystPrompt(rawPrompt) {
+    const prompt = String(rawPrompt || '').trim();
+    const input = document.getElementById('aiPromptInput');
+    if (!prompt) { if (input) input.focus(); return; }
+    appendAiMessage('user', escapeHtml(prompt), 'Anda');
+    if (input) { input.value = ''; input.focus(); }
+
+    if (!AppState.aiConfigured) {
+        appendAiMessage('assistant', getSmartAnalystResponse(prompt), 'Mode lokal');
+        return;
+    }
+
+    const waitingMessage = appendAiMessage('assistant', '<p><i class="fa-solid fa-circle-notch fa-spin"></i> AI sedang menganalisis dataset CCTV…</p>', 'AI online');
+    try {
+        const result = await CCTVApi.analyzeWithAI(prompt);
+        waitingMessage.remove();
+        appendAiMessage('assistant', formatAiAnswer(result.answer), 'AI online');
+    } catch (error) {
+        waitingMessage.remove();
+        const fallback = getSmartAnalystResponse(prompt);
+        appendAiMessage('assistant', `<p><strong>AI online belum dapat merespons.</strong> ${escapeHtml(error.message || 'Coba lagi sesaat lagi.')}</p><p>Berikut analisis lokal sebagai cadangan:</p>${fallback}`, 'Cadangan lokal');
+    }
+}
+
+function formatAiAnswer(answer) {
+    return String(answer || '')
+        .trim()
+        .split(/\n{2,}/)
+        .filter(Boolean)
+        .map(paragraph => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`)
+        .join('') || '<p>AI tidak mengembalikan jawaban.</p>';
+}
+
+function appendAiMessage(role, content, source = '') {
+    const chat = document.getElementById('aiChatMessages');
+    if (!chat) return;
+    const message = document.createElement('article');
+    const isUser = role === 'user';
+    message.className = `ai-message ${isUser ? 'user' : 'assistant'}`;
+    const origin = source || (isUser ? 'Anda' : (AppState.aiConfigured ? 'AI online' : 'Mode lokal'));
+    message.innerHTML = `<div class="ai-message-avatar" aria-hidden="true"><i class="fa-solid ${isUser ? 'fa-user' : 'fa-wand-magic-sparkles'}"></i></div><div class="ai-message-bubble">${content}<span class="ai-message-meta">${isUser ? 'Anda' : 'AI Smart Analyst'} · ${escapeHtml(origin)}</span></div>`;
+    chat.appendChild(message);
+    chat.scrollTop = chat.scrollHeight;
+    return message;
+}
+
+function getSmartAnalystResponse(rawPrompt) {
+    const prompt = String(rawPrompt || '').toLowerCase();
+    const summary = getAiDatasetSummary();
+    const topRuas = summary.topRuas;
+    const priorityRuas = summary.priorityRuas;
+    if (!summary.total) return '<p>Dataset CCTV belum tersedia, jadi saya belum dapat membuat ringkasan. Coba muat ulang data atau aktifkan server lokal.</p>';
+
+    if (/ringkas|kondisi|dataset|summary|rangkum/.test(prompt)) {
+        return `<p>Dataset memuat <strong>${summary.total} titik CCTV</strong> pada <strong>${summary.ruas.length} ruas</strong>. Sebanyak <strong>${summary.highAccuracy} titik (${summary.highAccuracyPct}%)</strong> berstatus akurasi tinggi, <strong>${summary.mediumAccuracy}</strong> berakurasi sedang, dan <strong>${summary.needsReview}</strong> titik perlu verifikasi.</p><p>Ruas dengan cakupan terbanyak adalah <strong>${escapeHtml(topRuas.name)}</strong> (${topRuas.total} titik).</p>`;
+    }
+    if (/terbanyak|paling banyak|ruas mana|cakupan.*besar|sebaran/.test(prompt)) {
+        const topThree = summary.ruas.slice(0, 3).map((ruas, index) => `${index + 1}. <strong>${escapeHtml(ruas.name)}</strong> — ${ruas.total} titik`).join('<br>');
+        return `<p>Berikut tiga ruas dengan jumlah CCTV tertinggi:</p><p>${topThree}</p><p>Data ini menunjukkan jumlah titik dalam dataset, bukan tingkat kepadatan lalu lintas.</p>`;
+    }
+    if (/verifikasi|perlu dicek|review|validasi.*titik/.test(prompt)) {
+        if (!summary.needsReview) return '<p>Tidak ada titik yang saat ini berstatus <strong>Perlu verifikasi</strong> pada dataset.</p>';
+        const priorityText = priorityRuas && priorityRuas.needsReview
+            ? `Prioritas awal dapat dimulai dari <strong>${escapeHtml(priorityRuas.name)}</strong>, karena memiliki ${priorityRuas.needsReview} titik perlu verifikasi.`
+            : 'Kelompokkan titik per ruas sebelum melakukan pengecekan lapangan.';
+        return `<p>Ada <strong>${summary.needsReview} titik</strong> dengan status <strong>Perlu verifikasi</strong>. ${priorityText}</p><p>Gunakan filter merah pada peta untuk meninjau titik-titik tersebut satu per satu.</p>`;
+    }
+    if (/rekomendasi|prioritas|langkah|saran/.test(prompt)) {
+        const firstStep = summary.needsReview ? `Validasi ${summary.needsReview} titik berstatus Perlu verifikasi terlebih dahulu.` : 'Pertahankan pengecekan berkala terhadap titik yang sudah berakurasi tinggi.';
+        return `<p><strong>Rekomendasi validasi:</strong></p><p>1. ${firstStep}<br>2. Tinjau ${summary.mediumAccuracy} titik berakurasi sedang melalui sumber koordinat pendukung.<br>3. Prioritaskan ruas <strong>${escapeHtml((priorityRuas || topRuas).name)}</strong> agar pengecekan lebih terarah.<br>4. Catat hasil validasi melalui panel admin setelah pemeriksaan.</p>`;
+    }
+    if (/akurasi|online|sedang|status/.test(prompt)) return `<p>Status kualitas koordinat terdiri dari <strong>${summary.highAccuracy}</strong> akurasi tinggi, <strong>${summary.mediumAccuracy}</strong> akurasi sedang, dan <strong>${summary.needsReview}</strong> perlu verifikasi. Persentase akurasi tinggi saat ini <strong>${summary.highAccuracyPct}%</strong>.</p>`;
+    if (/terdekat|lokasi saya|dekat saya/.test(prompt)) return AppState.userLocation
+        ? '<p>Lokasi perangkat sudah aktif. Buka menu <strong>Lokasi Terdekat</strong> untuk menampilkan dan mengurutkan CCTV berdasarkan radius dari posisi Anda.</p>'
+        : '<p>Untuk mencari CCTV terdekat, aktifkan lokasi perangkat pada menu <strong>Lokasi Terdekat</strong>. Mode demo ini tidak meminta atau mengirim lokasi Anda ke layanan AI.</p>';
+    return '<p>Saya masih berjalan dalam <strong>mode demo</strong>. Saya dapat membantu dengan ringkasan dataset, ruas dengan CCTV terbanyak, titik yang perlu diverifikasi, status akurasi, atau rekomendasi validasi. Coba pilih salah satu tombol pertanyaan cepat di atas.</p>';
+}
+
 let ruasChartInstance = null;
 let statusChartInstance = null;
 

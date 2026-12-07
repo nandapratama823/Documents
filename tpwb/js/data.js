@@ -930,6 +930,9 @@ const CCTVApi = {
     },
     async changePassword(oldPassword, newPassword) {
         return this.request('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ oldPassword, newPassword }) });
+    },
+    async analyzeWithAI(prompt) {
+        return this.request('/api/ai/analyze', { method: 'POST', body: JSON.stringify({ prompt }) });
     }
 };
 

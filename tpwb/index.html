@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="css/style.css?v=44.0">
+    <link rel="stylesheet" href="css/style.css?v=49.0">
 </head>
 <body>
     <div class="app-container">
@@ -53,6 +53,9 @@
                 <button class="nav-tab-btn" data-tab="analytics-view" id="navTabAnalytics">
                     <i class="fa-solid fa-chart-pie"></i> Statistik & Analisis
                 </button>
+                <button class="nav-tab-btn" data-tab="ai-view" id="navTabAi">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> AI Analyst
+                </button>
                 <button class="nav-tab-btn" data-tab="table-view" id="navTabTable">
                     <i class="fa-solid fa-table-list"></i> Data & Ekspor
                 </button>
@@ -68,6 +71,15 @@
 
             </div>
         </header>
+
+        <!-- Navigasi ringkas untuk layar ponsel; memakai tab yang sama dengan header. -->
+        <nav class="mobile-nav" aria-label="Navigasi utama ponsel">
+            <button class="nav-tab-btn active" data-tab="map-view"><i class="fa-solid fa-map-location-dot"></i><span>Peta</span></button>
+            <button class="nav-tab-btn" data-tab="location-view"><i class="fa-solid fa-location-crosshairs"></i><span>Terdekat</span></button>
+            <button class="nav-tab-btn" data-tab="analytics-view"><i class="fa-solid fa-chart-pie"></i><span>Analisis</span></button>
+            <button class="nav-tab-btn" data-tab="ai-view"><i class="fa-solid fa-wand-magic-sparkles"></i><span>AI</span></button>
+            <button class="nav-tab-btn" data-tab="table-view"><i class="fa-solid fa-table-list"></i><span>Data</span></button>
+        </nav>
 
         <!-- ==========================================================================
              MAIN VIEWPORT
@@ -534,6 +546,79 @@
             </section>
 
             <!-- ======================================================================
+                 VIEW 4: AI SMART ANALYST (DEMO LOKAL)
+                 ====================================================================== -->
+            <section class="tab-view" id="ai-view">
+                <div class="ai-view-container">
+                    <div class="ai-content-wrapper">
+                        <section class="ai-hero" aria-labelledby="aiPageTitle">
+                            <div class="ai-hero-copy">
+                                <div class="ai-eyebrow"><i class="fa-solid fa-sparkles"></i> ANALISIS BERBASIS DATASET</div>
+                                <h1 id="aiPageTitle">AI Smart <span>Analyst</span></h1>
+                                <p>Asisten analisis untuk membaca sebaran CCTV, kualitas koordinat, dan prioritas validasi pada koridor Trans Jawa.</p>
+                            </div>
+                            <div class="ai-demo-badge"><span class="ai-pulse-dot"></span><span id="aiModeLabel">AI ONLINE</span><small id="aiModeDetail">DATASET LOKAL</small></div>
+                        </section>
+
+                        <div class="ai-workspace">
+                            <section class="ai-chat-panel" aria-label="Percakapan AI Smart Analyst">
+                                <div class="ai-panel-header">
+                                    <div class="ai-orb"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+                                    <div>
+                                        <h2>Ruang Analisis</h2>
+                                        <p><span class="ai-online-dot"></span> Siap menganalisis dataset CCTV</p>
+                                    </div>
+                                    <button type="button" class="ai-reset-chat" id="btnResetAiChat" title="Mulai percakapan baru">
+                                        <i class="fa-solid fa-rotate-left"></i><span> Reset</span>
+                                    </button>
+                                </div>
+
+                                <div class="ai-quick-prompts" aria-label="Pertanyaan cepat">
+                                    <button type="button" class="ai-quick-prompt" data-ai-prompt="Ringkas kondisi dataset"><i class="fa-solid fa-chart-simple"></i> Ringkas dataset</button>
+                                    <button type="button" class="ai-quick-prompt" data-ai-prompt="Ruas mana paling banyak CCTV?"><i class="fa-solid fa-road"></i> Ruas terbanyak</button>
+                                    <button type="button" class="ai-quick-prompt" data-ai-prompt="Tampilkan titik yang perlu diverifikasi"><i class="fa-solid fa-circle-exclamation"></i> Perlu verifikasi</button>
+                                    <button type="button" class="ai-quick-prompt" data-ai-prompt="Berikan rekomendasi validasi"><i class="fa-solid fa-list-check"></i> Rekomendasi</button>
+                                </div>
+
+                                <div class="ai-chat-messages" id="aiChatMessages" aria-live="polite"></div>
+
+                                <form class="ai-chat-composer" id="aiPromptForm">
+                                    <label class="sr-only" for="aiPromptInput">Tanyakan tentang data CCTV</label>
+                                    <i class="fa-solid fa-message ai-input-icon"></i>
+                                    <input id="aiPromptInput" type="text" maxlength="220" autocomplete="off" placeholder="Tanyakan tentang data CCTV…">
+                                    <button class="ai-send-button" type="submit"><span>Kirim</span><i class="fa-solid fa-arrow-up"></i></button>
+                                </form>
+                                <p class="ai-local-note" id="aiPrivacyNote"><i class="fa-solid fa-shield-halved"></i> Pertanyaan diproses melalui server lokal; API key tidak pernah dikirim ke browser.</p>
+                            </section>
+
+                            <aside class="ai-side-panel" aria-label="Ringkasan AI Smart Analyst">
+                                <section class="ai-snapshot-card">
+                                    <div class="ai-card-kicker"><i class="fa-solid fa-wave-square"></i> SNAPSHOT ANALISIS</div>
+                                    <h2>Gambaran Dataset</h2>
+                                    <div class="ai-stat-grid">
+                                        <div><strong id="aiTotalCctv">0</strong><span>Titik CCTV</span></div>
+                                        <div><strong id="aiRuasCount">0</strong><span>Ruas terdata</span></div>
+                                        <div><strong id="aiReviewCount">0</strong><span>Perlu verifikasi</span></div>
+                                        <div><strong id="aiHighAccuracyPct">0%</strong><span>Akurasi tinggi</span></div>
+                                    </div>
+                                    <div class="ai-auto-insight" id="aiAutoInsight">Memuat ringkasan dataset…</div>
+                                </section>
+
+                                <section class="ai-help-card">
+                                    <span class="ai-card-kicker"><i class="fa-regular fa-lightbulb"></i> CONTOH PERTANYAAN</span>
+                                    <ul>
+                                        <li>"Berapa CCTV yang perlu diverifikasi?"</li>
+                                        <li>"Ruas mana cakupannya paling besar?"</li>
+                                        <li>"Bagaimana prioritas validasi data?"</li>
+                                    </ul>
+                                </section>
+                            </aside>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ======================================================================
                  VIEW 3: DAFTAR DATA CCTV / TABEL (FASE 3)
                  ====================================================================== -->
             <section class="tab-view" id="table-view">
@@ -684,7 +769,7 @@
             <div class="modal-dialog cctv-stream-modal-dialog">
                 <div class="stream-modal-header">
                     <div class="stream-header-info">
-                        <div class="stream-live-pill">
+                        <div class="stream-live-pill simulation-pill">
                             <span class="stream-live-dot"></span> DETAIL TITIK
                         </div>
                         <div>
@@ -702,21 +787,44 @@
                     </button>
                 </div>
 
-                <!-- Interactive OpenStreetMap coordinate stage -->
+                <!-- Visual simulation and coordinate map -->
                 <div class="cctv-canvas-stage">
-                    <div id="streamMiniMapContainer" style="display: block; width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 2;">
+                    <div id="streamSimulatorContainer" style="display: block; width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 2;">
+                        <canvas id="cctvStreamCanvas" aria-label="Simulasi visual pemantauan jalan tol"></canvas>
+                        <div class="cctv-scanline-overlay"></div>
+                        <div class="cctv-hud-top-left">
+                            <strong>SIMULASI VISUAL CCTV</strong><br>
+                            <span id="streamHudLocation">KORIDOR TRANS JAWA</span>
+                        </div>
+                        <div class="cctv-hud-top-right" id="streamHudTime">--</div>
+                        <div class="cctv-hud-bottom-left">Visualisasi pembelajaran — bukan stream CCTV real-time</div>
+                    </div>
+                    <div id="streamMiniMapContainer" style="display: none; width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 2;">
                         <div id="cctvMiniMap" style="width: 100%; height: 100%;"></div>
                     </div>
                 </div>
 
-                <!-- Map actions -->
+                <!-- Simulation and map actions -->
                 <div class="stream-controller-bar">
-                    <div class="stream-controls-left"></div>
+                    <div class="stream-controls-left">
+                        <button class="stream-btn active" id="btnDetailSimulation" onclick="switchDetailView('simulation')">
+                            <i class="fa-solid fa-camera"></i> Simulasi CCTV
+                        </button>
+                        <button class="stream-btn" id="btnDetailMap" onclick="switchDetailView('map')">
+                            <i class="fa-solid fa-map-location-dot"></i> Peta Koordinat
+                        </button>
+                        <button class="stream-btn" id="btnToggleStream" onclick="toggleStreamPlay()">
+                            <i class="fa-solid fa-pause"></i> Jeda
+                        </button>
+                        <button class="stream-btn" id="btnNightVision" onclick="toggleNightVision()" title="Ubah warna visualisasi">
+                            <i class="fa-solid fa-moon"></i> Mode Malam
+                        </button>
+                    </div>
                     <div style="display: flex; gap: 8px;">
                         <a id="btnExternalOpenStreetMap" href="#" target="_blank" rel="noopener noreferrer" class="stream-btn" style="text-decoration: none; color: #38bdf8; border-color: rgba(56,189,248,0.4);" title="Buka titik ini di OpenStreetMap">
                             <i class="fa-solid fa-arrow-up-right-from-square"></i> Buka di OpenStreetMap
                         </a>
-                        <button class="stream-btn" onclick="document.getElementById('streamMiniMapContainer').requestFullscreen()">
+                        <button class="stream-btn" onclick="openDetailStageFullscreen()">
                             <i class="fa-solid fa-expand"></i> Layar Penuh
                         </button>
                     </div>
@@ -1077,8 +1185,8 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
     <!-- App Scripts with Cache-Busting -->
-    <script src="js/cctv-dataset.js?v=44.0"></script>
-    <script src="js/data.js?v=44.0"></script>
-    <script src="js/app.js?v=44.0"></script>
+    <script src="js/cctv-dataset.js?v=48.0"></script>
+    <script src="js/data.js?v=48.0"></script>
+    <script src="js/app.js?v=48.0"></script>
 </body>
 </html>

@@ -17,9 +17,9 @@ const baseRecord = {
   sumber: 'TEST'
 };
 
-async function withServer(run) {
+async function withServer(run, options = {}) {
   const repository = new MemoryRepository([baseRecord]);
-  const app = createApp({ repository, projectRoot: process.cwd(), auth: { username: 'admin', password: 'admin123', secret: 'test-secret' } });
+  const app = createApp({ repository, projectRoot: process.cwd(), auth: { username: 'admin', password: 'admin123', secret: 'test-secret' }, ...options });
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -85,4 +85,33 @@ test('CSV import upserts records by CCTV ID', async () => {
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { created: 1, updated: 1, total: 2, message: '2 baris berhasil diproses.' });
   });
+});
+
+test('AI analyst sends dataset context through the server without exposing its key', async () => {
+  const originalKey = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = 'test-key-not-real';
+  let receivedRequest;
+  try {
+    await withServer(async ({ baseUrl }) => {
+      const response = await fetch(`${baseUrl}/api/ai/analyze`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Tolong ringkas kondisi dataset.' })
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { answer: 'Dataset siap dianalisis.', mode: 'live', model: 'gpt-6.2-sol' });
+    }, {
+      fetchImpl: async (_url, options) => {
+        receivedRequest = JSON.parse(options.body);
+        return new Response(JSON.stringify({ output_text: 'Dataset siap dianalisis.' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+    });
+    assert.equal(receivedRequest.model, 'gpt-6.2-sol');
+    assert.match(receivedRequest.input[0].content, /KONTEKS DATASET/);
+    assert.match(receivedRequest.input[0].content, /Ruas Uji/);
+    assert.equal(receivedRequest.input[1].content, 'Tolong ringkas kondisi dataset.');
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = originalKey;
+  }
 });
